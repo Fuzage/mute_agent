@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <link rel="icon" href="/favicon.png" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' pet: data: blob:; connect-src 'self' pet: data: blob: https://api.deepseek.com; img-src 'self' pet: data: blob:; style-src 'unsafe-inline'; script-src 'self' pet: 'unsafe-inline'" />
+  <title>MUTE</title>
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+                 background: transparent; user-select: none; }
+    #stage { position: fixed; inset: 0; }
+    #stage canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+
+    /* 圆角无箭头滚动条（气泡/输入框/菜单通用，颜色与音量条绿色一致，缩进圆角内） */
+    #bubble::-webkit-scrollbar, #chat textarea::-webkit-scrollbar, #menu-items::-webkit-scrollbar { width: 8px; }
+    #bubble::-webkit-scrollbar-track, #chat textarea::-webkit-scrollbar-track, #menu-items::-webkit-scrollbar-track { background: transparent; }
+    #bubble::-webkit-scrollbar-thumb, #chat textarea::-webkit-scrollbar-thumb, #menu-items::-webkit-scrollbar-thumb {
+      background: #8ec96a; border: 2px solid transparent; background-clip: padding-box;
+      border-radius: 6px; }
+    #bubble::-webkit-scrollbar-thumb:hover, #chat textarea::-webkit-scrollbar-thumb:hover, #menu-items::-webkit-scrollbar-thumb:hover { background: #6fb34f; }
+    #bubble::-webkit-scrollbar-button, #chat textarea::-webkit-scrollbar-button, #menu-items::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+
+    /* 气泡（人物头顶正上方，风格与右键菜单一致；4 行内自适应高度，底部固定向上长） */
+    #bubble { position: fixed; display: none; background: rgba(255,255,255,.97); color: #333;
+              border: 1px solid #e5ddd0; border-radius: 12px; padding: 6px 10px;
+              font: 12px/1.6 "Microsoft YaHei UI", sans-serif; box-shadow: 0 6px 24px rgba(0,0,0,.2);
+              z-index: 10; max-width: 240px; white-space: pre-wrap;
+              box-sizing: border-box; max-height: 89px; overflow-y: auto;
+              pointer-events: none; user-select: text; }
+    /* 气泡内的单行（各自不换行、超长省略）——DSH 进度两行结构用 */
+    #bubble .bline { display: block; white-space: nowrap; overflow: hidden;
+                     text-overflow: ellipsis; max-width: 220px; margin: 0 auto; }
+    #bubble .bline.tool { color: #6b5d3f; }
+    /* 工具名加粗（主），与 description/参数（次）形成主次对比 */
+    #bubble .bline b { font-weight: 700; color: #4a7a3a; }
+    #bubble .bline.tool b { color: #6b4d1f; }
+    /* description 行：完整显示不省略（气泡宽度随内容自适应） */
+    #bubble .bline.desc { overflow: visible; text-overflow: clip; max-width: none; }
+    #bubble::after { content: ""; position: absolute; left: 50%; bottom: -7px; transform: translateX(-50%);
+                     border: 6px solid transparent; border-top-color: #e5ddd0; }
+    #bubble::before { content: ""; position: absolute; left: 50%; bottom: -5px; transform: translateX(-50%);
+                      border: 5px solid transparent; border-top-color: rgba(255,255,255,.97); }
+
+    /* 对话输入框（左下，风格与右键菜单一致；多行向下扩展） */
+    #chat { position: fixed; display: none; z-index: 15; }
+    #chat textarea { width: 220px; min-height: 31px; max-height: 120px; resize: none; overflow-y: auto;
+                     box-sizing: border-box;
+                     padding: 5px 10px; border: 1px solid #e5ddd0; border-radius: 12px;
+                     font: 12px/1.6 "Microsoft YaHei UI", sans-serif; color: #333;
+                     background: rgba(255,255,255,.97); box-shadow: 0 6px 24px rgba(0,0,0,.2);
+                     outline: none; overflow-x: hidden; white-space: pre-wrap; word-break: break-word; }
+    #chat textarea:focus { border-color: #8ec96a; }
+
+    /* 右键表情菜单（左侧菜单项 + 右侧竖音量条） */
+    #menu { position: fixed; display: none; background: rgba(255,255,255,.97);
+            border: 1px solid #e5ddd0; border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.2);
+            z-index: 20; padding: 6px;
+            font: 12px/1.6 "Microsoft YaHei UI", sans-serif; color: #333;
+            display: none; flex-direction: row; align-items: stretch; gap: 2px; }
+    #menu-items { display: flex; flex-direction: column; overflow-y: auto;
+                  max-height: calc(70vh - 12px); min-width: 150px; }
+    #menu .group { font-weight: 700; color: #8a7a5c; padding: 6px 10px 2px; font-size: 11px; }
+    #menu .item { padding: 4px 10px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+    #menu .item:hover { background: #f2ead9; }
+    #menu .item.active { background: #b8d8a0; color: #fff; font-weight: 600; }
+    #menu .sep { border-top: 1px solid #eee; margin: 4px 6px; }
+    #menu .act { padding: 4px 10px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+    #menu .act:hover { background: #f2ead9; }
+
+    /* 竖音量条 */
+    #vol { display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+           padding: 4px 5px; border-left: 1px solid #eee; margin-left: 2px; }
+    #vol .vol-ico { font-size: 13px; line-height: 1.2; }
+    #vol input[type=range].vol-range { writing-mode: vertical-lr; direction: rtl;
+           height: 130px; width: 22px; accent-color: #8ec96a; cursor: pointer; margin: 4px 0; }
+    #vol .vol-pct { font-size: 10px; color: #8a7a5c; }
+  </style>
+</head>
+<body>
+  <div id="stage"><canvas id="cv"></canvas></div>
+  <div id="bubble"></div>
+  <div id="chat"><textarea id="chat-input" rows="1" maxlength="200" placeholder="和 MUTE 说点什么…（Enter 发送）"></textarea></div>
+  <div id="menu"><div id="menu-items"></div></div>
+  <script src="pet.js"></script>
+</body>
+</html>

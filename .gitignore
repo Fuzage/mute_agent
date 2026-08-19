@@ -1,0 +1,48 @@
+# 依赖与构建产物
+node_modules/
+dist/
+*.zip
+*.tgz
+pnpm-lock.yaml
+
+# 本地配置（含窗口位置、API Key，绝不入库）
+config.json
+.deepseek-key
+.env
+启动桌宠.bat
+
+# 调试脚本 / 截图 / 临时文件（开发期杂物，根目录级）
+/check_*.js
+/debug_*.js
+/test_*.js
+/compare_*.js
+/capture_*.js
+/ascii_*.js
+/probe_*.js
+/verify_*.js
+/mock_*.js
+/test_*.mjs
+/color_hist.js
+/convert_json.js
+/detect_grid.js
+/edge_density.js
+/eye_zoom.js
+/fair_*.js
+/frozen_check.js
+/instrument_clip.js
+/line_detect*.js
+/make_preview.js
+/row_profile.js
+/site_analysis.js
+/*.png
+/*.txt
+*.log
+.DS_Store
+Thumbs.db
+
+# 保留：应用图标 + 渲染资源（spine 模型、语音）
+!app.ico
+!tray-icon-16.png
+!tray-icon-32.png
+!icon-16.png
+!icon-32.png

@@ -1,0 +1,26 @@
+{
+  "name": "mute_agent",
+  "version": "0.2.0",
+  "description": "Mute 桌宠（Spine 版）",
+  "main": "main.js",
+  "scripts": {
+    "build": "node build.js",
+    "start": "npm run build && electron .",
+    "test": "npm run build && node test_harness.js"
+  },
+  "license": "MIT",
+  "type": "commonjs",
+  "dependencies": {
+    "@esotericsoftware/spine-canvas": "4.1.56",
+    "@esotericsoftware/spine-core": "4.1.56",
+    "@esotericsoftware/spine-webgl": "^4.1.56"
+  },
+  "devDependencies": {
+    "electron": "^43.4.1",
+    "esbuild": "^0.25.0",
+    "playwright": "^1.62.1",
+    "pngjs": "^7.0.0",
+    "rcedit": "^5.0.2"
+  },
+  "productName": "MUTE"
+}

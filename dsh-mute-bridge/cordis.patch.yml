@@ -1,0 +1,4 @@
+- insert:
+    - id: dsh-mute-bridge
+      name: dsh-mute-bridge
+      config: {}
