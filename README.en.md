@@ -1,4 +1,4 @@
-# MUTE (缪特)
+# MUTE
 
 A desktop pet of **Mute** from Trickcal Revive, built with the original in-game Spine model.
 
