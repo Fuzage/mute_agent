@@ -5,20 +5,29 @@
 
 $ErrorActionPreference = 'Stop'
 
-# 0) 找到 dsh CLI
-$dshCandidates = @(
-  (Join-Path $env:APPDATA 'npm\node_modules\.bin\dsh.cmd'),
-  (Get-Command dsh -ErrorAction SilentlyContinue).Source
-)
-$dshBin = $dshCandidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
-if (-not $dshBin) {
-  # 从 npx 缓存找（DSH 一般通过 npx 运行）
-  $npxCache = Get-ChildItem "$env:LOCALAPPDATA\npm-cache\_npx" -Recurse -Filter "dsh.cmd" -ErrorAction SilentlyContinue |
-    Where-Object { $_.FullName -match 'deepseek-ai' } | Select-Object -First 1
-  if ($npxCache) { $dshBin = $npxCache.FullName }
+# 0) 找到 dsh CLI（全局安装 或 npx 缓存，兼容两种启动方式）
+$dshBin = $null
+# 0a) 全局 PATH / npm 全局 bin
+$globalDsh = (Get-Command dsh -ErrorAction SilentlyContinue).Source
+if (-not $globalDsh) {
+  $npmGlobal = Join-Path $env:APPDATA 'npm\node_modules\.bin\dsh.cmd'
+  if (Test-Path $npmGlobal) { $globalDsh = $npmGlobal }
 }
+if ($globalDsh) { $dshBin = $globalDsh }
+# 0b) npx 缓存（npx @deepseek-ai/dsh 启动的尝鲜安装）：取最新的一个
 if (-not $dshBin) {
-  Write-Host "未找到 dsh 命令。请确认 DeepSeek Harness 已安装。" -ForegroundColor Red
+  $npxHits = Get-ChildItem "$env:LOCALAPPDATA\npm-cache\_npx" -Recurse -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -eq 'dsh.cmd' -and $_.FullName -match '\\node_modules\\.bin\\dsh\.cmd$' } |
+    Sort-Object LastWriteTime -Descending
+  $npxDsh = $npxHits | Select-Object -First 1
+  if ($npxDsh) { $dshBin = $npxDsh.FullName }
+}
+# 0c) 实在找不到：给出两种启动方式的指引
+if (-not $dshBin) {
+  Write-Host "未找到 dsh 命令。" -ForegroundColor Red
+  Write-Host "请先安装 DeepSeek Harness，二选一：" -ForegroundColor Yellow
+  Write-Host "  全局安装：npm install -g @deepseek-ai/dsh" -ForegroundColor Cyan
+  Write-Host "  尝鲜安装：npx @deepseek-ai/dsh web（再次启动用同样的命令，会自动复用缓存）" -ForegroundColor Cyan
   exit 1
 }
 Write-Host "dsh: $dshBin" -ForegroundColor Cyan
