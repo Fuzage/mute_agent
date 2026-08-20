@@ -34,6 +34,25 @@ for (const f of ['app.ico', 'tray-icon-16.png', 'tray-icon-32.png']) {
 const bridge = path.join(ROOT, '..', 'dsh-mute-bridge');
 if (fs.existsSync(bridge)) cp(bridge, path.join(APP, 'dsh-mute-bridge'));
 
+// 把 DSH 插件安装脚本放到便携版根目录（解压后第一眼可见，方便一键安装）
+try {
+  const scriptSrc = path.join(bridge, 'install-mute-bridge.ps1');
+  if (fs.existsSync(scriptSrc)) cp(scriptSrc, path.join(OUT, 'install-mute-bridge.ps1'));
+} catch { /* 脚本缺失不影响打包 */ }
+try {
+  // 一键 bat：双击即用 PowerShell 执行安装脚本（编码 ascii 避免中文乱码）
+  const batContent = '@echo off\r\n'
+    + 'echo ============================================\r\n'
+    + 'echo  MUTE DSH plugin installer\r\n'
+    + 'echo  安装 MUTE 的 DSH 进度播报插件\r\n'
+    + 'echo  需要本机已安装 DeepSeek Harness (DSH)\r\n'
+    + 'echo ============================================\r\n'
+    + 'powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0install-mute-bridge.ps1"\r\n'
+    + 'echo.\r\n'
+    + 'pause\r\n';
+  fs.writeFileSync(path.join(OUT, 'install-mute-bridge.bat'), batContent, 'ascii');
+} catch { /* 写入失败不影响打包 */ }
+
 console.log('4/5 重命名 electron.exe → MUTE.exe…');
 const exe = path.join(OUT, 'electron.exe');
 const muteExe = path.join(OUT, 'MUTE.exe');
