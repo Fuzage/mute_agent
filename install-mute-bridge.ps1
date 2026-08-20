@@ -1,7 +1,8 @@
 # dsh-mute-bridge 一键安装脚本（在 DSH 已运行/安装的机器上执行）
 # 用法：右键「使用 PowerShell 运行」，或命令行 powershell -ExecutionPolicy Bypass -File install-mute-bridge.ps1
-# 效果：把本插件装进 DSH 的 web profile，并写入 patch 激活。
+# 效果：把本插件装进 DSH 的 web profile（dsh plugin install 会自动加入 bundles 激活）。
 # 安装后需重启 DSH 才生效。
+# 卸载：dsh plugin --profile web remove dsh-mute-bridge
 
 $ErrorActionPreference = 'Stop'
 
@@ -32,7 +33,8 @@ if (-not (Get-Command pnpm -ErrorAction SilentlyContinue) -and -not (Test-Path $
   Write-Host "已创建 pnpm shim: $pnpmShim" -ForegroundColor Cyan
 }
 
-# 2) 打包并安装插件
+# 2) 打包并安装插件（dsh plugin install 会自动把它加入 dsh.profile.bundles 激活，
+#    不需要也不应该再写 cordis.patch.yml 的 insert —— 重复激活会导致 DSH 启动失败）
 $pkgDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 Push-Location $pkgDir
 try {
@@ -49,37 +51,35 @@ try {
   Pop-Location
 }
 
-# 3) 写入 patch（若 profile 的 cordis.patch.yml 还没有本插件条目）
+# 3) 安全提示：如果旧版脚本曾写入过 patch 里的 insert，帮忙清掉（避免重复激活）
 $profileDir = Join-Path $env:USERPROFILE '.dsh\profiles\web'
 $patchFile = Join-Path $profileDir 'cordis.patch.yml'
-$patchContent = @"
-# Your patch layer for this dsh profile, applied after every bundle layer:
-# a top-level YAML array of loader patch entries (id-targeted config
-# overrides, disables, and insert lists; `!!js` expressions allowed).
-- insert:
-    - id: dsh-mute-bridge
-      name: dsh-mute-bridge
-      config: {}
-"@
 if (Test-Path $patchFile) {
   $existing = Get-Content $patchFile -Raw
-  if ($existing -notmatch 'dsh-mute-bridge') {
-    # 保留用户原有 patch 内容，追加 insert
-    $existing = $existing.TrimEnd()
-    if ($existing -match '\[\s*\]') {
-      Set-Content $patchFile $patchContent -Encoding utf8
-    } else {
-      Add-Content $patchFile "`n- insert:`n    - id: dsh-mute-bridge`n      name: dsh-mute-bridge`n      config: {}" -Encoding utf8
+  if ($existing -match 'dsh-mute-bridge') {
+    Write-Host "检测到 cordis.patch.yml 里有旧的 dsh-mute-bridge insert（会导致重复激活）…" -ForegroundColor Yellow
+    # 去掉含 dsh-mute-bridge 的 insert 块；若整个文件只剩注释/空，则写成空数组
+    $lines = Get-Content $patchFile
+    $keep = @()
+    $skip = $false
+    foreach ($line in $lines) {
+      if ($line -match '^\s*-\s*insert:') { $skip = $true }
+      if ($skip -and $line -match 'dsh-mute-bridge') { $skip = $false; continue }
+      if ($skip) { continue }
+      $keep += $line
     }
-    Write-Host "已写入 patch: $patchFile" -ForegroundColor Green
-  } else {
-    Write-Host "patch 已包含 dsh-mute-bridge，跳过" -ForegroundColor Yellow
+    $clean = ($keep -join "`n").TrimEnd()
+    if ($clean -match '^\s*-\s*insert:') {
+      # 还有其他 insert 块，保留
+      Set-Content $patchFile $clean -Encoding utf8
+    } else {
+      Set-Content $patchFile "[]" -Encoding utf8
+    }
+    Write-Host "已清理 patch 中的旧 insert（置为 []）" -ForegroundColor Green
   }
-} else {
-  Set-Content $patchFile $patchContent -Encoding utf8
-  Write-Host "已创建 patch: $patchFile" -ForegroundColor Green
 }
 
 Write-Host ""
 Write-Host "✅ 插件已安装！请重启 DSH 生效。" -ForegroundColor Green
 Write-Host "重启后：在 DSH 里跑任务，MUTE 桌宠会实时汇报进度。"
+Write-Host "卸载：dsh plugin --profile web remove dsh-mute-bridge"
