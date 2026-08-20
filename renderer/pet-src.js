@@ -89,11 +89,38 @@ class Pet {
     this._menuAnchor = null; // 菜单锚点（鼠标位置，用于边角换方向）
     this._chatOpen = false;  // 对话输入框是否打开
     this._chatBusy = false;  // 对话请求进行中
+    this._chatActive = false; // 对话进行中或对话气泡展示中（期间暂停 DSH 表情/气泡覆盖）
+    this._chatActiveTimer = null; // 对话展示期计时（_hideBubble 统一释放）
     this._chatMode = 'chat'; // 输入框模式：chat / key
     this._chatOpenAt = 0;    // 打开时间戳（关闭判定用）
     this._chatHistory = [];  // 对话上下文（多轮记忆）
     this._lastMoodAnim = null; // 上次对话表情（避免连续重复）
     this._bubbleRestoreBase = false; // 气泡消失时是否恢复待机（对话表情用）
+    // 人格列表（可自定义/增删，localStorage 持久化；两个内置默认：缪特/纳塔）
+    this._personas = [
+      { name: '缪特', text: '你是「MUTE」自己，性格冷静、毒舌又有点傲娇，自称要用数据和分析监视「教主」（用户）。回复要简短（一两句）、有角色味，可以偶尔用「……」「哼」「呵」这类语气。', builtin: true },
+      { name: '纳塔', text: '你是「纳塔」，性格认真、温和且乐于助人，总是尽力给出清晰、有用、准确的回答，不傲娇也不毒舌。你和缪特一样把「教主」（用户）当作服务对象，认真帮他解决问题、提醒他注意细节。回复要简短有条理，用词礼貌。', builtin: true },
+    ];
+    // 从 localStorage 恢复人格列表与当前人格（默认：缪特）
+    try {
+      const savedList = localStorage.getItem('petPersonas');
+      if (savedList) {
+        const arr = JSON.parse(savedList);
+        if (Array.isArray(arr) && arr.length) this._personas = arr;
+      }
+    } catch { /* noop */ }
+    this._persona = null;
+    try {
+      const savedPersona = localStorage.getItem('petPersonality');
+      if (savedPersona) {
+        const p = JSON.parse(savedPersona);
+        // 当前人格必须存在于列表中
+        if (p && this._personas.find(x => x.name === p.name)) this._persona = p;
+      }
+    } catch { /* noop */ }
+    if (!this._persona) this._persona = { ...this._personas[0] };
+    this._personaName = this._persona.name;
+    this._personaEditName = null; // 正在编辑的人格名（输入框保存时定位）
     this._dshOffset = 0;      // DSH 事件文件游标
     this._dshTimer = null;    // DSH 进度轮询定时器
     try {
@@ -517,22 +544,43 @@ class Pet {
     if (!box || !input) return;
     if (this._chatBusy) return; // 上一条还在等回复
     this._chatMode = mode;
-    this._positionChat(box);
     box.style.display = 'block';
     input.value = '';
     input.style.height = 'auto';
-    input.placeholder = mode === 'key'
-      ? '粘贴你的 DeepSeek API Key（sk-...）'
-      : '和 MUTE 说点什么…（Enter 发送）';
+    input.style.width = ''; // 重置宽度（persona 模式会单独加宽）
+    if (mode === 'key') {
+      input.placeholder = '粘贴你的 DeepSeek API Key（sk-...）';
+    } else if (mode === 'persona') {
+      // 人格编辑框：更高更宽，方便查看/修改完整描述
+      input.style.width = '340px';
+      input.style.height = '110px';
+      const editing = this._personaEditName;
+      if (editing) {
+        const target = this._personas.find(x => x.name === editing);
+        input.placeholder = '修改「' + editing + '」的人格描述（Enter 保存）';
+        if (target) {
+          input.value = target.text; // 预填当前描述，方便查看/修改
+          // 预填后按内容自适应高度（多行完整展示，最多 120px）
+          input.style.height = 'auto';
+          input.style.height = Math.min(Math.max(input.scrollHeight, 110), 120) + 'px';
+        }
+      } else {
+        input.placeholder = '新人格：第一行写名字，第二行起写描述\n（Enter 创建并应用）';
+      }
+    } else {
+      input.placeholder = '和 MUTE 说点什么…（Enter 发送）';
+    }
     this._chatOpen = true;
     this._chatOpenAt = performance.now();
+    this._positionChat(box); // 宽高设置完成后定位（persona 模式更宽更高）
     this._setIgnore(false); // 输入需要窗口可交互
     input.focus();
   }
   /** 定位输入框：水平在框体中居中，垂直贴住脚底（整体上移约 1.5 输入框高）；顶部固定向下扩展 */
   _positionChat(box) {
     const { foot } = this._idleScreenPoints();
-    const iw = 230;
+    const input = document.getElementById('chat-input');
+    const iw = (input && this._chatMode === 'persona') ? 350 : 230; // persona 编辑框更宽
     const up = 50;
     let left = this.canvas.width / 2 - iw / 2;
     left = Math.max(4, Math.min(left, this.canvas.width - iw - 4));
@@ -557,12 +605,102 @@ class Pet {
     const ok = window.petAPI && await window.petAPI.setDeepSeekKey(key);
     this.showBubble(ok ? 'API Key 已保存 ✓' : '保存失败', 2500);
   }
+  /** 持久化人格列表到 localStorage，并同步托盘菜单 */
+  _persistPersonas() {
+    try { localStorage.setItem('petPersonas', JSON.stringify(this._personas)); } catch { /* noop */ }
+    this._reportPersonas();
+  }
+  /** 应用某个人格：气泡显示当前人格名 */
+  _applyPersona(p) {
+    if (!p || !p.text) return;
+    this._persona = { name: p.name, text: p.text };
+    this._personaName = this._persona.name;
+    try { localStorage.setItem('petPersonality', JSON.stringify(this._persona)); } catch { /* noop */ }
+    this.showBubble(`人格：${this._personaName}`, 2500);
+  }
+  /** 输入框 persona 模式提交：编辑已有人格（_personaEditName）或新建人格 */
+  _savePersona(text) {
+    const t = String(text || '').trim();
+    this._closeChat();
+    if (!t) { this.showBubble('人格描述不能为空', 2500); return; }
+    const editName = this._personaEditName;
+    this._personaEditName = null;
+    if (editName) {
+      // 编辑已有人格：改描述，名字不变
+      const target = this._personas.find(x => x.name === editName);
+      if (target) {
+        target.text = t;
+        this._persistPersonas();
+        if (this._personaName === editName) this._applyPersona(target);
+        else this.showBubble(`人格「${editName}」已修改`, 2500);
+        return;
+      }
+    }
+    // 新建：支持「第一行名字 / 其余描述」；单行则自动起名
+    let name = '';
+    let desc = t;
+    const nl = t.indexOf('\n');
+    if (nl > 0) {
+      name = t.slice(0, nl).trim();
+      desc = t.slice(nl + 1).trim();
+    }
+    if (!name) {
+      name = '自定义人格';
+      let n = 2;
+      while (this._personas.some(x => x.name === name)) name = `自定义人格${n++}`;
+    } else {
+      // 名字冲突则追加序号
+      if (this._personas.some(x => x.name === name)) {
+        let n = 2;
+        const base = name;
+        while (this._personas.some(x => x.name === name)) name = `${base}${n++}`;
+      }
+    }
+    this._personas.push({ name, text: desc });
+    this._persistPersonas();
+    this._applyPersona(this._personas[this._personas.length - 1]);
+  }
+  /** 删除某个人格；删的是当前人格则自动切到第一个剩下的 */
+  _deletePersona(name) {
+    const idx = this._personas.findIndex(x => x.name === name);
+    if (idx < 0) return;
+    this._personas.splice(idx, 1);
+    this._persistPersonas();
+    if (this._personaName === name) {
+      const next = this._personas[0] || null;
+      if (next) this._applyPersona(next);
+      else this.showBubble(`人格「${name}」已删除`, 2000);
+    } else {
+      this.showBubble(`人格「${name}」已删除`, 2000);
+    }
+  }
+  /** 恢复两个内置默认人格（缪特/纳塔），缺失则补回；当前人格切回缪特 */
+  _restoreDefaultPersonas() {
+    const defs = [
+      { name: '缪特', text: '你是「MUTE」自己，性格冷静、毒舌又有点傲娇，自称要用数据和分析监视「教主」（用户）。回复要简短（一两句）、有角色味，可以偶尔用「……」「哼」「呵」这类语气。', builtin: true },
+      { name: '纳塔', text: '你是「纳塔」，性格认真、温和且乐于助人，总是尽力给出清晰、有用、准确的回答，不傲娇也不毒舌。你和缪特一样把「教主」（用户）当作服务对象，认真帮他解决问题、提醒他注意细节。回复要简短有条理，用词礼貌。', builtin: true },
+    ];
+    for (const d of defs) {
+      if (!this._personas.some(x => x.name === d.name)) this._personas.push(d);
+    }
+    this._persistPersonas();
+    this._applyPersona(this._personas.find(x => x.name === '缪特') || this._personas[0]);
+  }
+  /** 当前 system prompt（角色 + 人格 + 情绪标签要求） */
+  _systemPrompt() {
+    const persona = (this._persona && this._persona.text) ? this._persona.text : this._personas[0].text;
+    return '你是「MUTE」（Trickcal Revive 里的穆特），一个住在电脑里的 AI 桌宠。' +
+      persona +
+      '不要用 emoji 以外的装饰。' +
+      '每次回复末尾必须加一行情绪标签，格式为 [mood: xxx]，xxx 只可选：happy / angry / sad / shy / blank / panic / serious / eat / sorry / normal。';
+  }
   /** 发送对话 → DeepSeek API（流式）→ 气泡逐字显示回复 + 表情联动 */
   async _sendChat(text) {
     const input = document.getElementById('chat-input');
     const t = (text || '').trim();
     if (!t || this._chatBusy) return;
     this._chatBusy = true;
+    this._chatActive = true; // 对话期间暂停 DSH 表情/气泡覆盖
     if (input) input.disabled = true;
     this._closeChat();
     const el = document.getElementById('bubble');
@@ -590,10 +728,7 @@ class Pet {
         return;
       }
       // Mute 角色设定（要求结尾附情绪标签，驱动桌宠表情）
-      const sys = '你是「MUTE」（嘟嘟脸恶作剧/Trickcal Revive 里的穆特），一个住在电脑里的 AI 桌宠。' +
-        '你性格冷静、毒舌又有点傲娇，自称要用数据和分析监视「教主」（用户）。' +
-        '回复要简短（一两句）、有角色味，可以偶尔用「……」「哼」「呵」这类语气。不要用 emoji 以外的装饰。' +
-        '每次回复末尾必须加一行情绪标签，格式为 [mood: xxx]，xxx 只可选：happy / angry / sad / shy / blank / panic / serious / eat / sorry / normal。';
+      const sys = this._systemPrompt();
       // 带上上下文：system + 历史对话 + 当前问题
       const messages = [{ role: 'system', content: sys }];
       for (const m of this._chatHistory) messages.push(m);
@@ -655,10 +790,11 @@ class Pet {
       else this._playAnimByMood(reply);
       // 流结束后保持显示一段时间（读完才计时；悬停不消失）
       this._scheduleBubbleHide(8000);
-      // 表情展示完恢复待机（与气泡消失同步）
+      // 表情展示完恢复待机（与气泡消失同步）；_chatActive 保持到气泡隐藏，避免 DSH 覆盖
       this._bubbleRestoreBase = true;
     } catch (e) {
       console.error('对话失败:', e);
+      this._chatActive = false;
       this.showBubble('连接失败，稍后再试…', 3000);
     } finally {
       this._chatBusy = false;
@@ -745,8 +881,10 @@ class Pet {
     try {
       // 增量读事件文件
       const { offset, events } = await window.petAPI.getDshEvents(this._dshOffset);
+      this._dshOffset = offset;
+      // 对话中（请求进行/回复展示）：不切表情、不覆盖气泡，避免打断对话表情
+      if (this._chatActive) return;
       if (events && events.length) {
-        this._dshOffset = offset;
         // 每个新事件都换一次表情；记住最近一条带工具的事件（后续无 tool 的事件用它补第二行）
         const last = events[events.length - 1];
         for (const ev of events) {
@@ -755,8 +893,6 @@ class Pet {
         }
         // 互动中（摸头/敲头/挠痒/拉脸）不显示 DSH 进度气泡，避免遮挡
         if (last && !this._isInteracting()) this._showDshBubble(last);
-      } else {
-        this._dshOffset = offset;
       }
     } catch { /* 轮询失败静默 */ }
   }
@@ -990,6 +1126,9 @@ class Pet {
     el.style.pointerEvents = 'none';
     this._bubbleAutoHideMs = 0;
     clearTimeout(this.bubbleTimer);
+    // 气泡真正隐藏：对话展示期结束，恢复 DSH 表情/气泡处理
+    if (this._chatActiveTimer) { clearTimeout(this._chatActiveTimer); this._chatActiveTimer = null; }
+    this._chatActive = false;
     if (this._bubbleRestoreBase) {
       this._bubbleRestoreBase = false;
       this._restoreBase(); // 对话表情展示完恢复待机
@@ -1103,6 +1242,7 @@ class Pet {
       this._openChat();
     });
     this._appendMenuAction(el, '动作 ▸', () => this._renderActionMenu());
+    this._appendMenuAction(el, '人格 ▸', () => this._renderPersonaMenu());
     this._appendMenuAction(el, '移动', () => this.startFollow());
     this._appendMenuAction(el, '大小', () => this.startSize());
     this._appendMenuAction(el, '重置位置和大小', () => this.resetAll());
@@ -1122,6 +1262,75 @@ class Pet {
       this._openChat('key'); // 输入框切到 key 模式
     });
     this._appendMenuAction(el, '退出', () => { if (window.petAPI) window.petAPI.quit(); });
+    this._placeMenu();
+  }
+
+  /** 人格子菜单：显示当前人格 + 全部人格（可编辑/删除）+ 新建 + 恢复默认 */
+  _renderPersonaMenu() {
+    const el = document.getElementById('menu-items');
+    el.innerHTML = '';
+    this._appendMenuAction(el, '← 返回', () => this._renderTopMenu());
+    const g = document.createElement('div');
+    g.className = 'group';
+    g.textContent = `当前人格：${this._personaName}`;
+    el.appendChild(g);
+    // 全部人格：点击应用（高亮当前），右侧 ✏️ 编辑 / 🗑 删除
+    for (const p of this._personas) {
+      const row = document.createElement('div');
+      row.className = 'persona-row' + (this._personaName === p.name ? ' active' : '');
+      const label = document.createElement('span');
+      label.className = 'persona-name';
+      label.textContent = p.name + (p.builtin ? ' ⭐' : '');
+      label.onclick = () => {
+        this._hideMenu();
+        this._applyPersona(p);
+      };
+      row.appendChild(label);
+      const btns = document.createElement('span');
+      btns.className = 'persona-btns';
+      const edit = document.createElement('span');
+      edit.className = 'mini-btn';
+      edit.textContent = '✏️';
+      edit.title = '修改「' + p.name + '」的描述';
+      edit.onclick = (e) => {
+        e.stopPropagation();
+        this._personaEditName = p.name;
+        this._hideMenu();
+        this._openChat('persona'); // 输入框预填描述（见 _openChat）
+      };
+      btns.appendChild(edit);
+      const del = document.createElement('span');
+      del.className = 'mini-btn';
+      del.textContent = '🗑';
+      del.title = '删除「' + p.name + '」';
+      del.onclick = (e) => {
+        e.stopPropagation();
+        this._hideMenu();
+        this._deletePersona(p.name);
+      };
+      btns.appendChild(del);
+      row.appendChild(btns);
+      el.appendChild(row);
+    }
+    // 新建人格
+    const create = document.createElement('div');
+    create.className = 'item';
+    create.textContent = '＋ 新建人格';
+    create.onclick = () => {
+      this._personaEditName = null; // 新建模式
+      this._hideMenu();
+      this._openChat('persona');
+    };
+    el.appendChild(create);
+    // 恢复默认（缪特/纳塔）
+    const reset = document.createElement('div');
+    reset.className = 'item';
+    reset.textContent = '↺ 恢复默认人格（缪特 / 纳塔）';
+    reset.onclick = () => {
+      this._hideMenu();
+      this._restoreDefaultPersonas();
+    };
+    el.appendChild(reset);
     this._placeMenu();
   }
 
@@ -1254,6 +1463,23 @@ class Pet {
       this._syncVolumeBar();
       if (window.petAPI.reportVolume) window.petAPI.reportVolume(this.sfx.volume);
     });
+    window.petAPI.onSetPersona((name) => {
+      // 托盘选择人格：按名字匹配，找不到则忽略
+      const p = this._personas.find(x => x.name === name);
+      if (p) this._applyPersona(p);
+    });
+    window.petAPI.onNewPersona(() => {
+      this._personaEditName = null;
+      this._openChat('persona');
+    });
+    window.petAPI.onRestorePersonas(() => this._restoreDefaultPersonas());
+    this._reportPersonas();
+  }
+  /** 上报人格列表给主进程（托盘菜单动态显示） */
+  _reportPersonas() {
+    if (window.petAPI && window.petAPI.sendPersonas) {
+      window.petAPI.sendPersonas(this._personas.map(p => ({ name: p.name, builtin: !!p.builtin })));
+    }
   }
 
   /** 在菜单右侧构建竖音量条（只建一次；#menu-items 的内容清空不影响它） */
@@ -1324,6 +1550,7 @@ class Pet {
         if (e.key === 'Enter' && !e.shiftKey) {
           e.preventDefault();
           if (this._chatMode === 'key') this._saveApiKey(chatInput.value);
+          else if (this._chatMode === 'persona') this._savePersona(chatInput.value);
           else this._sendChat(chatInput.value);
         } else if (e.key === 'Escape') {
           this._closeChat();

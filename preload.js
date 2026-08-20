@@ -25,5 +25,9 @@ contextBridge.exposeInMainWorld('petAPI', {
   onStartSize: (cb) => ipcRenderer.on('pet:start-size', () => cb()),
   onResetAll: (cb) => ipcRenderer.on('pet:reset-all', () => cb()),
   onSetVolume: (cb) => ipcRenderer.on('pet:set-volume', (_e, v) => cb(v)),
+  onSetPersona: (cb) => ipcRenderer.on('pet:set-persona', (_e, name) => cb(name)),
+  onNewPersona: (cb) => ipcRenderer.on('pet:new-persona', () => cb()),
+  onRestorePersonas: (cb) => ipcRenderer.on('pet:restore-personas', () => cb()),
+  sendPersonas: (list) => ipcRenderer.send('pet:set-personas', list),
   reportVolume: (v) => ipcRenderer.send('pet:report-volume', v),
 });

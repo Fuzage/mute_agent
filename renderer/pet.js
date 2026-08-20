@@ -13501,11 +13501,37 @@ void main () {
           this._menuAnchor = null;
           this._chatOpen = false;
           this._chatBusy = false;
+          this._chatActive = false;
+          this._chatActiveTimer = null;
           this._chatMode = "chat";
           this._chatOpenAt = 0;
           this._chatHistory = [];
           this._lastMoodAnim = null;
           this._bubbleRestoreBase = false;
+          this._personas = [
+            { name: "\u7F2A\u7279", text: "\u4F60\u662F\u300CMUTE\u300D\u81EA\u5DF1\uFF0C\u6027\u683C\u51B7\u9759\u3001\u6BD2\u820C\u53C8\u6709\u70B9\u50B2\u5A07\uFF0C\u81EA\u79F0\u8981\u7528\u6570\u636E\u548C\u5206\u6790\u76D1\u89C6\u300C\u6559\u4E3B\u300D\uFF08\u7528\u6237\uFF09\u3002\u56DE\u590D\u8981\u7B80\u77ED\uFF08\u4E00\u4E24\u53E5\uFF09\u3001\u6709\u89D2\u8272\u5473\uFF0C\u53EF\u4EE5\u5076\u5C14\u7528\u300C\u2026\u2026\u300D\u300C\u54FC\u300D\u300C\u5475\u300D\u8FD9\u7C7B\u8BED\u6C14\u3002", builtin: true },
+            { name: "\u7EB3\u5854", text: "\u4F60\u662F\u300C\u7EB3\u5854\u300D\uFF0C\u6027\u683C\u8BA4\u771F\u3001\u6E29\u548C\u4E14\u4E50\u4E8E\u52A9\u4EBA\uFF0C\u603B\u662F\u5C3D\u529B\u7ED9\u51FA\u6E05\u6670\u3001\u6709\u7528\u3001\u51C6\u786E\u7684\u56DE\u7B54\uFF0C\u4E0D\u50B2\u5A07\u4E5F\u4E0D\u6BD2\u820C\u3002\u4F60\u548C\u7F2A\u7279\u4E00\u6837\u628A\u300C\u6559\u4E3B\u300D\uFF08\u7528\u6237\uFF09\u5F53\u4F5C\u670D\u52A1\u5BF9\u8C61\uFF0C\u8BA4\u771F\u5E2E\u4ED6\u89E3\u51B3\u95EE\u9898\u3001\u63D0\u9192\u4ED6\u6CE8\u610F\u7EC6\u8282\u3002\u56DE\u590D\u8981\u7B80\u77ED\u6709\u6761\u7406\uFF0C\u7528\u8BCD\u793C\u8C8C\u3002", builtin: true }
+          ];
+          try {
+            const savedList = localStorage.getItem("petPersonas");
+            if (savedList) {
+              const arr = JSON.parse(savedList);
+              if (Array.isArray(arr) && arr.length) this._personas = arr;
+            }
+          } catch {
+          }
+          this._persona = null;
+          try {
+            const savedPersona = localStorage.getItem("petPersonality");
+            if (savedPersona) {
+              const p = JSON.parse(savedPersona);
+              if (p && this._personas.find((x) => x.name === p.name)) this._persona = p;
+            }
+          } catch {
+          }
+          if (!this._persona) this._persona = { ...this._personas[0] };
+          this._personaName = this._persona.name;
+          this._personaEditName = null;
           this._dshOffset = 0;
           this._dshTimer = null;
           try {
@@ -13888,20 +13914,41 @@ void main () {
           if (!box || !input) return;
           if (this._chatBusy) return;
           this._chatMode = mode;
-          this._positionChat(box);
           box.style.display = "block";
           input.value = "";
           input.style.height = "auto";
-          input.placeholder = mode === "key" ? "\u7C98\u8D34\u4F60\u7684 DeepSeek API Key\uFF08sk-...\uFF09" : "\u548C MUTE \u8BF4\u70B9\u4EC0\u4E48\u2026\uFF08Enter \u53D1\u9001\uFF09";
+          input.style.width = "";
+          if (mode === "key") {
+            input.placeholder = "\u7C98\u8D34\u4F60\u7684 DeepSeek API Key\uFF08sk-...\uFF09";
+          } else if (mode === "persona") {
+            input.style.width = "340px";
+            input.style.height = "110px";
+            const editing = this._personaEditName;
+            if (editing) {
+              const target = this._personas.find((x) => x.name === editing);
+              input.placeholder = "\u4FEE\u6539\u300C" + editing + "\u300D\u7684\u4EBA\u683C\u63CF\u8FF0\uFF08Enter \u4FDD\u5B58\uFF09";
+              if (target) {
+                input.value = target.text;
+                input.style.height = "auto";
+                input.style.height = Math.min(Math.max(input.scrollHeight, 110), 120) + "px";
+              }
+            } else {
+              input.placeholder = "\u65B0\u4EBA\u683C\uFF1A\u7B2C\u4E00\u884C\u5199\u540D\u5B57\uFF0C\u7B2C\u4E8C\u884C\u8D77\u5199\u63CF\u8FF0\n\uFF08Enter \u521B\u5EFA\u5E76\u5E94\u7528\uFF09";
+            }
+          } else {
+            input.placeholder = "\u548C MUTE \u8BF4\u70B9\u4EC0\u4E48\u2026\uFF08Enter \u53D1\u9001\uFF09";
+          }
           this._chatOpen = true;
           this._chatOpenAt = performance.now();
+          this._positionChat(box);
           this._setIgnore(false);
           input.focus();
         }
         /** 定位输入框：水平在框体中居中，垂直贴住脚底（整体上移约 1.5 输入框高）；顶部固定向下扩展 */
         _positionChat(box) {
           const { foot } = this._idleScreenPoints();
-          const iw = 230;
+          const input = document.getElementById("chat-input");
+          const iw = input && this._chatMode === "persona" ? 350 : 230;
           const up = 50;
           let left = this.canvas.width / 2 - iw / 2;
           left = Math.max(4, Math.min(left, this.canvas.width - iw - 4));
@@ -13926,12 +13973,105 @@ void main () {
           const ok = window.petAPI && await window.petAPI.setDeepSeekKey(key);
           this.showBubble(ok ? "API Key \u5DF2\u4FDD\u5B58 \u2713" : "\u4FDD\u5B58\u5931\u8D25", 2500);
         }
+        /** 持久化人格列表到 localStorage，并同步托盘菜单 */
+        _persistPersonas() {
+          try {
+            localStorage.setItem("petPersonas", JSON.stringify(this._personas));
+          } catch {
+          }
+          this._reportPersonas();
+        }
+        /** 应用某个人格：气泡显示当前人格名 */
+        _applyPersona(p) {
+          if (!p || !p.text) return;
+          this._persona = { name: p.name, text: p.text };
+          this._personaName = this._persona.name;
+          try {
+            localStorage.setItem("petPersonality", JSON.stringify(this._persona));
+          } catch {
+          }
+          this.showBubble(`\u4EBA\u683C\uFF1A${this._personaName}`, 2500);
+        }
+        /** 输入框 persona 模式提交：编辑已有人格（_personaEditName）或新建人格 */
+        _savePersona(text) {
+          const t = String(text || "").trim();
+          this._closeChat();
+          if (!t) {
+            this.showBubble("\u4EBA\u683C\u63CF\u8FF0\u4E0D\u80FD\u4E3A\u7A7A", 2500);
+            return;
+          }
+          const editName = this._personaEditName;
+          this._personaEditName = null;
+          if (editName) {
+            const target = this._personas.find((x) => x.name === editName);
+            if (target) {
+              target.text = t;
+              this._persistPersonas();
+              if (this._personaName === editName) this._applyPersona(target);
+              else this.showBubble(`\u4EBA\u683C\u300C${editName}\u300D\u5DF2\u4FEE\u6539`, 2500);
+              return;
+            }
+          }
+          let name = "";
+          let desc = t;
+          const nl = t.indexOf("\n");
+          if (nl > 0) {
+            name = t.slice(0, nl).trim();
+            desc = t.slice(nl + 1).trim();
+          }
+          if (!name) {
+            name = "\u81EA\u5B9A\u4E49\u4EBA\u683C";
+            let n = 2;
+            while (this._personas.some((x) => x.name === name)) name = `\u81EA\u5B9A\u4E49\u4EBA\u683C${n++}`;
+          } else {
+            if (this._personas.some((x) => x.name === name)) {
+              let n = 2;
+              const base = name;
+              while (this._personas.some((x) => x.name === name)) name = `${base}${n++}`;
+            }
+          }
+          this._personas.push({ name, text: desc });
+          this._persistPersonas();
+          this._applyPersona(this._personas[this._personas.length - 1]);
+        }
+        /** 删除某个人格；删的是当前人格则自动切到第一个剩下的 */
+        _deletePersona(name) {
+          const idx = this._personas.findIndex((x) => x.name === name);
+          if (idx < 0) return;
+          this._personas.splice(idx, 1);
+          this._persistPersonas();
+          if (this._personaName === name) {
+            const next = this._personas[0] || null;
+            if (next) this._applyPersona(next);
+            else this.showBubble(`\u4EBA\u683C\u300C${name}\u300D\u5DF2\u5220\u9664`, 2e3);
+          } else {
+            this.showBubble(`\u4EBA\u683C\u300C${name}\u300D\u5DF2\u5220\u9664`, 2e3);
+          }
+        }
+        /** 恢复两个内置默认人格（缪特/纳塔），缺失则补回；当前人格切回缪特 */
+        _restoreDefaultPersonas() {
+          const defs = [
+            { name: "\u7F2A\u7279", text: "\u4F60\u662F\u300CMUTE\u300D\u81EA\u5DF1\uFF0C\u6027\u683C\u51B7\u9759\u3001\u6BD2\u820C\u53C8\u6709\u70B9\u50B2\u5A07\uFF0C\u81EA\u79F0\u8981\u7528\u6570\u636E\u548C\u5206\u6790\u76D1\u89C6\u300C\u6559\u4E3B\u300D\uFF08\u7528\u6237\uFF09\u3002\u56DE\u590D\u8981\u7B80\u77ED\uFF08\u4E00\u4E24\u53E5\uFF09\u3001\u6709\u89D2\u8272\u5473\uFF0C\u53EF\u4EE5\u5076\u5C14\u7528\u300C\u2026\u2026\u300D\u300C\u54FC\u300D\u300C\u5475\u300D\u8FD9\u7C7B\u8BED\u6C14\u3002", builtin: true },
+            { name: "\u7EB3\u5854", text: "\u4F60\u662F\u300C\u7EB3\u5854\u300D\uFF0C\u6027\u683C\u8BA4\u771F\u3001\u6E29\u548C\u4E14\u4E50\u4E8E\u52A9\u4EBA\uFF0C\u603B\u662F\u5C3D\u529B\u7ED9\u51FA\u6E05\u6670\u3001\u6709\u7528\u3001\u51C6\u786E\u7684\u56DE\u7B54\uFF0C\u4E0D\u50B2\u5A07\u4E5F\u4E0D\u6BD2\u820C\u3002\u4F60\u548C\u7F2A\u7279\u4E00\u6837\u628A\u300C\u6559\u4E3B\u300D\uFF08\u7528\u6237\uFF09\u5F53\u4F5C\u670D\u52A1\u5BF9\u8C61\uFF0C\u8BA4\u771F\u5E2E\u4ED6\u89E3\u51B3\u95EE\u9898\u3001\u63D0\u9192\u4ED6\u6CE8\u610F\u7EC6\u8282\u3002\u56DE\u590D\u8981\u7B80\u77ED\u6709\u6761\u7406\uFF0C\u7528\u8BCD\u793C\u8C8C\u3002", builtin: true }
+          ];
+          for (const d of defs) {
+            if (!this._personas.some((x) => x.name === d.name)) this._personas.push(d);
+          }
+          this._persistPersonas();
+          this._applyPersona(this._personas.find((x) => x.name === "\u7F2A\u7279") || this._personas[0]);
+        }
+        /** 当前 system prompt（角色 + 人格 + 情绪标签要求） */
+        _systemPrompt() {
+          const persona = this._persona && this._persona.text ? this._persona.text : this._personas[0].text;
+          return "\u4F60\u662F\u300CMUTE\u300D\uFF08Trickcal Revive \u91CC\u7684\u7A46\u7279\uFF09\uFF0C\u4E00\u4E2A\u4F4F\u5728\u7535\u8111\u91CC\u7684 AI \u684C\u5BA0\u3002" + persona + "\u4E0D\u8981\u7528 emoji \u4EE5\u5916\u7684\u88C5\u9970\u3002\u6BCF\u6B21\u56DE\u590D\u672B\u5C3E\u5FC5\u987B\u52A0\u4E00\u884C\u60C5\u7EEA\u6807\u7B7E\uFF0C\u683C\u5F0F\u4E3A [mood: xxx]\uFF0Cxxx \u53EA\u53EF\u9009\uFF1Ahappy / angry / sad / shy / blank / panic / serious / eat / sorry / normal\u3002";
+        }
         /** 发送对话 → DeepSeek API（流式）→ 气泡逐字显示回复 + 表情联动 */
         async _sendChat(text) {
           const input = document.getElementById("chat-input");
           const t = (text || "").trim();
           if (!t || this._chatBusy) return;
           this._chatBusy = true;
+          this._chatActive = true;
           if (input) input.disabled = true;
           this._closeChat();
           const el = document.getElementById("bubble");
@@ -13956,7 +14096,7 @@ void main () {
               this.showBubble("\u8FD8\u6CA1\u6709\u914D\u7F6E API Key\n\uFF08\u8BBE\u7F6E DEEPSEEK_API_KEY \u6216 .dsh/.credentials.yaml\uFF09", 4e3);
               return;
             }
-            const sys = "\u4F60\u662F\u300CMUTE\u300D\uFF08\u561F\u561F\u8138\u6076\u4F5C\u5267/Trickcal Revive \u91CC\u7684\u7A46\u7279\uFF09\uFF0C\u4E00\u4E2A\u4F4F\u5728\u7535\u8111\u91CC\u7684 AI \u684C\u5BA0\u3002\u4F60\u6027\u683C\u51B7\u9759\u3001\u6BD2\u820C\u53C8\u6709\u70B9\u50B2\u5A07\uFF0C\u81EA\u79F0\u8981\u7528\u6570\u636E\u548C\u5206\u6790\u76D1\u89C6\u300C\u6559\u4E3B\u300D\uFF08\u7528\u6237\uFF09\u3002\u56DE\u590D\u8981\u7B80\u77ED\uFF08\u4E00\u4E24\u53E5\uFF09\u3001\u6709\u89D2\u8272\u5473\uFF0C\u53EF\u4EE5\u5076\u5C14\u7528\u300C\u2026\u2026\u300D\u300C\u54FC\u300D\u300C\u5475\u300D\u8FD9\u7C7B\u8BED\u6C14\u3002\u4E0D\u8981\u7528 emoji \u4EE5\u5916\u7684\u88C5\u9970\u3002\u6BCF\u6B21\u56DE\u590D\u672B\u5C3E\u5FC5\u987B\u52A0\u4E00\u884C\u60C5\u7EEA\u6807\u7B7E\uFF0C\u683C\u5F0F\u4E3A [mood: xxx]\uFF0Cxxx \u53EA\u53EF\u9009\uFF1Ahappy / angry / sad / shy / blank / panic / serious / eat / sorry / normal\u3002";
+            const sys = this._systemPrompt();
             const messages = [{ role: "system", content: sys }];
             for (const m of this._chatHistory) messages.push(m);
             messages.push({ role: "user", content: t });
@@ -14019,6 +14159,7 @@ void main () {
             this._bubbleRestoreBase = true;
           } catch (e) {
             console.error("\u5BF9\u8BDD\u5931\u8D25:", e);
+            this._chatActive = false;
             this.showBubble("\u8FDE\u63A5\u5931\u8D25\uFF0C\u7A0D\u540E\u518D\u8BD5\u2026", 3e3);
           } finally {
             this._chatBusy = false;
@@ -14106,16 +14247,15 @@ void main () {
         async _pollDsh() {
           try {
             const { offset, events } = await window.petAPI.getDshEvents(this._dshOffset);
+            this._dshOffset = offset;
+            if (this._chatActive) return;
             if (events && events.length) {
-              this._dshOffset = offset;
               const last = events[events.length - 1];
               for (const ev of events) {
                 this._onDshEvent(ev);
                 if (ev.tool || ev.toolDescription || ev.toolArgs) this._lastToolEv = ev;
               }
               if (last && !this._isInteracting()) this._showDshBubble(last);
-            } else {
-              this._dshOffset = offset;
             }
           } catch {
           }
@@ -14327,6 +14467,11 @@ void main () {
           el.style.pointerEvents = "none";
           this._bubbleAutoHideMs = 0;
           clearTimeout(this.bubbleTimer);
+          if (this._chatActiveTimer) {
+            clearTimeout(this._chatActiveTimer);
+            this._chatActiveTimer = null;
+          }
+          this._chatActive = false;
           if (this._bubbleRestoreBase) {
             this._bubbleRestoreBase = false;
             this._restoreBase();
@@ -14434,6 +14579,7 @@ void main () {
             this._openChat();
           });
           this._appendMenuAction(el, "\u52A8\u4F5C \u25B8", () => this._renderActionMenu());
+          this._appendMenuAction(el, "\u4EBA\u683C \u25B8", () => this._renderPersonaMenu());
           this._appendMenuAction(el, "\u79FB\u52A8", () => this.startFollow());
           this._appendMenuAction(el, "\u5927\u5C0F", () => this.startSize());
           this._appendMenuAction(el, "\u91CD\u7F6E\u4F4D\u7F6E\u548C\u5927\u5C0F", () => this.resetAll());
@@ -14458,6 +14604,71 @@ void main () {
           this._appendMenuAction(el, "\u9000\u51FA", () => {
             if (window.petAPI) window.petAPI.quit();
           });
+          this._placeMenu();
+        }
+        /** 人格子菜单：显示当前人格 + 全部人格（可编辑/删除）+ 新建 + 恢复默认 */
+        _renderPersonaMenu() {
+          const el = document.getElementById("menu-items");
+          el.innerHTML = "";
+          this._appendMenuAction(el, "\u2190 \u8FD4\u56DE", () => this._renderTopMenu());
+          const g = document.createElement("div");
+          g.className = "group";
+          g.textContent = `\u5F53\u524D\u4EBA\u683C\uFF1A${this._personaName}`;
+          el.appendChild(g);
+          for (const p of this._personas) {
+            const row = document.createElement("div");
+            row.className = "persona-row" + (this._personaName === p.name ? " active" : "");
+            const label = document.createElement("span");
+            label.className = "persona-name";
+            label.textContent = p.name + (p.builtin ? " \u2B50" : "");
+            label.onclick = () => {
+              this._hideMenu();
+              this._applyPersona(p);
+            };
+            row.appendChild(label);
+            const btns = document.createElement("span");
+            btns.className = "persona-btns";
+            const edit = document.createElement("span");
+            edit.className = "mini-btn";
+            edit.textContent = "\u270F\uFE0F";
+            edit.title = "\u4FEE\u6539\u300C" + p.name + "\u300D\u7684\u63CF\u8FF0";
+            edit.onclick = (e) => {
+              e.stopPropagation();
+              this._personaEditName = p.name;
+              this._hideMenu();
+              this._openChat("persona");
+            };
+            btns.appendChild(edit);
+            const del = document.createElement("span");
+            del.className = "mini-btn";
+            del.textContent = "\u{1F5D1}";
+            del.title = "\u5220\u9664\u300C" + p.name + "\u300D";
+            del.onclick = (e) => {
+              e.stopPropagation();
+              this._hideMenu();
+              this._deletePersona(p.name);
+            };
+            btns.appendChild(del);
+            row.appendChild(btns);
+            el.appendChild(row);
+          }
+          const create = document.createElement("div");
+          create.className = "item";
+          create.textContent = "\uFF0B \u65B0\u5EFA\u4EBA\u683C";
+          create.onclick = () => {
+            this._personaEditName = null;
+            this._hideMenu();
+            this._openChat("persona");
+          };
+          el.appendChild(create);
+          const reset = document.createElement("div");
+          reset.className = "item";
+          reset.textContent = "\u21BA \u6062\u590D\u9ED8\u8BA4\u4EBA\u683C\uFF08\u7F2A\u7279 / \u7EB3\u5854\uFF09";
+          reset.onclick = () => {
+            this._hideMenu();
+            this._restoreDefaultPersonas();
+          };
+          el.appendChild(reset);
           this._placeMenu();
         }
         _renderActionMenu() {
@@ -14594,6 +14805,22 @@ void main () {
             this._syncVolumeBar();
             if (window.petAPI.reportVolume) window.petAPI.reportVolume(this.sfx.volume);
           });
+          window.petAPI.onSetPersona((name) => {
+            const p = this._personas.find((x) => x.name === name);
+            if (p) this._applyPersona(p);
+          });
+          window.petAPI.onNewPersona(() => {
+            this._personaEditName = null;
+            this._openChat("persona");
+          });
+          window.petAPI.onRestorePersonas(() => this._restoreDefaultPersonas());
+          this._reportPersonas();
+        }
+        /** 上报人格列表给主进程（托盘菜单动态显示） */
+        _reportPersonas() {
+          if (window.petAPI && window.petAPI.sendPersonas) {
+            window.petAPI.sendPersonas(this._personas.map((p) => ({ name: p.name, builtin: !!p.builtin })));
+          }
         }
         /** 在菜单右侧构建竖音量条（只建一次；#menu-items 的内容清空不影响它） */
         _buildVolumeBar(menuEl) {
@@ -14662,6 +14889,7 @@ void main () {
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 if (this._chatMode === "key") this._saveApiKey(chatInput.value);
+                else if (this._chatMode === "persona") this._savePersona(chatInput.value);
                 else this._sendChat(chatInput.value);
               } else if (e.key === "Escape") {
                 this._closeChat();

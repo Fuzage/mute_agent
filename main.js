@@ -33,6 +33,7 @@ function saveConfig(cfg) {
 let win = null;
 let tray = null;
 let animations = [];
+let personas = []; // 人格列表（渲染进程上报：{name, builtin}），托盘菜单用
 let firstLaunch = false; // 首次启动（无保存位置）：渲染 setSize 后按新尺寸重新贴右下角
 
 function isOnAnyDisplay(x, y, w, h) {
@@ -136,6 +137,18 @@ function buildTrayMenu() {
     {
       label: '动作',
       submenu: actionItems.length ? actionItems : [{ label: '（加载中…）', enabled: false }],
+    },
+    {
+      label: '人格',
+      submenu: [
+        ...(personas.length ? personas.map(p => ({
+          label: p.name + (p.builtin ? ' ⭐' : ''),
+          click: () => win && win.webContents.send('pet:set-persona', p.name),
+        })) : [{ label: '（加载中…）', enabled: false }]),
+        { type: 'separator' },
+        { label: '＋ 新建人格…', click: () => win && win.webContents.send('pet:new-persona') },
+        { label: '↺ 恢复默认人格（缪特 / 纳塔）', click: () => win && win.webContents.send('pet:restore-personas') },
+      ],
     },
     {
       label: '音量',
@@ -309,6 +322,13 @@ ipcMain.on('pet:quit', () => app.quit());
 ipcMain.on('pet:set-animations', (e, list) => {
   if (Array.isArray(list) && list.length) {
     animations = list;
+    if (tray) buildTrayMenu();
+  }
+});
+// 渲染进程上报人格列表 → 重建托盘菜单（人格子菜单动态显示）
+ipcMain.on('pet:set-personas', (e, list) => {
+  if (Array.isArray(list)) {
+    personas = list;
     if (tray) buildTrayMenu();
   }
 });

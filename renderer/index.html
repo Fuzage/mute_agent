@@ -66,6 +66,16 @@
     #menu .sep { border-top: 1px solid #eee; margin: 4px 6px; }
     #menu .act { padding: 4px 10px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
     #menu .act:hover { background: #f2ead9; }
+    /* 人格子菜单：整行（点击应用）+ 右侧编辑/删除小按钮 */
+    #menu .persona-row { display: flex; align-items: center; justify-content: space-between;
+                         padding: 4px 6px 4px 10px; border-radius: 8px; cursor: default; gap: 8px; }
+    #menu .persona-row:hover { background: #f2ead9; }
+    #menu .persona-row.active { background: #b8d8a0; }
+    #menu .persona-row.active .persona-name { color: #fff; font-weight: 600; }
+    #menu .persona-name { cursor: pointer; white-space: nowrap; flex: 1; overflow: hidden; text-overflow: ellipsis; }
+    #menu .persona-btns { display: flex; gap: 2px; }
+    #menu .mini-btn { cursor: pointer; padding: 0 3px; border-radius: 6px; font-size: 12px; }
+    #menu .mini-btn:hover { background: rgba(0,0,0,.08); }
 
     /* 竖音量条 */
     #vol { display: flex; flex-direction: column; align-items: center; justify-content: space-between;
