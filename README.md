@@ -1,4 +1,4 @@
-# MUTE（缪特）
+# MUTE
 
 Trickcal Revive 角色「缪特（Mute）」的桌面宠物，基于游戏原版 Spine 模型制作。
 
