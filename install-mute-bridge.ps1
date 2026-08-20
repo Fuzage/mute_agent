@@ -6,32 +6,61 @@
 
 $ErrorActionPreference = 'Stop'
 
-# 0) 找到 dsh CLI（全局安装 或 npx 缓存，兼容两种启动方式）
-$dshBin = $null
-# 0a) 全局 PATH / npm 全局 bin
-$globalDsh = (Get-Command dsh -ErrorAction SilentlyContinue).Source
-if (-not $globalDsh) {
-  $npmGlobal = Join-Path $env:APPDATA 'npm\node_modules\.bin\dsh.cmd'
-  if (Test-Path $npmGlobal) { $globalDsh = $npmGlobal }
+# 0) 找到 dsh 的启动方式（优先 node + bin.js，不依赖 dsh 是否在 PATH —— 兼容全局安装、npx 尝鲜、自定义 prefix）
+#    $dshCmd = 可直接调用的命令/脚本（dsh 或 dsh.cmd）
+#    $dshNodeBin = dsh 的 lib/bin.js 绝对路径（用 node 跑，最稳）
+$dshCmd = $null
+$dshNodeBin = $null
+
+# 0a) 全局 npm 安装：npm prefix -g 动态定位（比写死 %APPDATA%\npm 更兼容自定义 prefix）
+$npmPrefix = $null
+try {
+  $npmPrefix = (npm prefix -g 2>$null | Select-Object -First 1).Trim()
+} catch { /* npm 不在 PATH 时忽略 */ }
+if (-not $npmPrefix) {
+  # 兜底：npm 默认 prefix
+  $defaultPrefix = Join-Path $env:APPDATA 'npm'
+  if (Test-Path $defaultPrefix) { $npmPrefix = $defaultPrefix }
 }
-if ($globalDsh) { $dshBin = $globalDsh }
-# 0b) npx 缓存（npx @deepseek-ai/dsh 启动的尝鲜安装）：取最新的一个
-if (-not $dshBin) {
+if ($npmPrefix) {
+  $binJs = Join-Path $npmPrefix 'node_modules\@deepseek-ai\dsh\lib\bin.js'
+  $cmd = Join-Path $npmPrefix 'dsh.cmd'
+  $cmd2 = Join-Path $npmPrefix 'node_modules\.bin\dsh.cmd'
+  if (Test-Path $binJs) { $dshNodeBin = $binJs }
+  elseif (Test-Path $cmd) { $dshCmd = $cmd }
+  elseif (Test-Path $cmd2) { $dshCmd = $cmd2 }
+}
+# 0b) npx 缓存（npx @deepseek-ai/dsh 启动的尝鲜安装）：取最新的一个，优先用 bin.js
+if (-not $dshNodeBin -and -not $dshCmd) {
   $npxHits = Get-ChildItem "$env:LOCALAPPDATA\npm-cache\_npx" -Recurse -ErrorAction SilentlyContinue |
-    Where-Object { $_.Name -eq 'dsh.cmd' -and $_.FullName -match '\\node_modules\\.bin\\dsh\.cmd$' } |
+    Where-Object { $_.Name -eq 'bin.js' -and $_.FullName -match '\\@deepseek-ai\\dsh\\lib\\bin\.js$' } |
     Sort-Object LastWriteTime -Descending
-  $npxDsh = $npxHits | Select-Object -First 1
-  if ($npxDsh) { $dshBin = $npxDsh.FullName }
+  $npxJs = $npxHits | Select-Object -First 1
+  if ($npxJs) { $dshNodeBin = $npxJs.FullName }
+  else {
+    $npxCmdHits = Get-ChildItem "$env:LOCALAPPDATA\npm-cache\_npx" -Recurse -ErrorAction SilentlyContinue |
+      Where-Object { $_.Name -eq 'dsh.cmd' -and $_.FullName -match '\\node_modules\\.bin\\dsh\.cmd$' } |
+      Sort-Object LastWriteTime -Descending
+    $npxCmd = $npxCmdHits | Select-Object -First 1
+    if ($npxCmd) { $dshCmd = $npxCmd.FullName }
+  }
 }
-# 0c) 实在找不到：给出两种启动方式的指引
-if (-not $dshBin) {
-  Write-Host "未找到 dsh 命令。" -ForegroundColor Red
+# 0c) PATH 里的 dsh 命令（最后兜底）
+if (-not $dshNodeBin -and -not $dshCmd) {
+  $pathDsh = (Get-Command dsh -ErrorAction SilentlyContinue).Source
+  if ($pathDsh) { $dshCmd = $pathDsh }
+}
+# 0d) 实在找不到：给出两种启动方式的指引
+if (-not $dshNodeBin -and -not $dshCmd) {
+  Write-Host "未找到 dsh。" -ForegroundColor Red
   Write-Host "请先安装 DeepSeek Harness，二选一：" -ForegroundColor Yellow
   Write-Host "  全局安装：npm install -g @deepseek-ai/dsh" -ForegroundColor Cyan
   Write-Host "  尝鲜安装：npx @deepseek-ai/dsh web（再次启动用同样的命令，会自动复用缓存）" -ForegroundColor Cyan
+  Write-Host "装好后重新运行本脚本即可。" -ForegroundColor Yellow
   exit 1
 }
-Write-Host "dsh: $dshBin" -ForegroundColor Cyan
+if ($dshNodeBin) { Write-Host "dsh: node $dshNodeBin" -ForegroundColor Cyan }
+else { Write-Host "dsh: $dshCmd" -ForegroundColor Cyan }
 
 # 1) 确保 pnpm 可用（DSH CLI 依赖 pnpm）
 $pnpmShimDir = Join-Path $env:USERPROFILE '.local\bin'
@@ -90,7 +119,11 @@ try {
     $tgzPath = Join-Path $pluginDir $tgz.Trim()
   }
   Write-Host "安装 $tgzPath …" -ForegroundColor Cyan
-  & $dshBin plugin --profile web install $tgzPath
+  if ($dshNodeBin) {
+    & node $dshNodeBin plugin --profile web install $tgzPath
+  } else {
+    & $dshCmd plugin --profile web install $tgzPath
+  }
   if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 1) {
     Write-Host "dsh plugin install 失败（exit $LASTEXITCODE）" -ForegroundColor Red
     exit 1
