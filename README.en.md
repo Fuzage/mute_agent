@@ -1,5 +1,7 @@
 # MUTE
 
+English | [中文](README.md)
+
 A desktop pet of **Mute** from Trickcal Revive, built with the original in-game Spine model.
 
 ## Run
@@ -20,21 +22,35 @@ Portable exe: `node build_exe.js` → `dist/MUTE-win-x64/MUTE.exe`
 | Drag the head / tap it quickly | Pat / smash |
 | Swipe the body quickly | Tickle |
 | Drag empty area | Move the window |
-| Right-click | Menu (expressions / volume / show-hide / quit) |
+| Right-click | Menu (expressions / persona / volume / show-hide / quit) |
 | Double-click non-interactive area | AI chat |
 | Middle-click | Switch expression |
 
+## Persona
+
+Switch persona via the right-click menu or tray. Two built-in personas are included, both editable, and you can also create or delete personas:
+
+- **Mute**: calm, sharp-tongued, a bit tsundere
+- **Nata**: earnest, gentle, eager to help
+
 ## DSH progress display
 
-Install the `dsh-mute-bridge` plugin to show DeepSeek Harness progress with expression changes:
+Install the `dsh-mute-bridge` plugin to show DeepSeek Harness progress with expression changes. Scripts are bundled in the portable build (DSH must be installed):
+
+```bash
+# Install: double-click install-mute-bridge.bat (or right-click install-mute-bridge.ps1 → Run with PowerShell)
+# Uninstall: double-click uninstall-mute-bridge.bat
+```
+
+Manual install:
 
 ```bash
 cd dsh-mute-bridge
-npm pack
+pnpm pack
 dsh plugin --profile web install dsh-mute-bridge-0.1.0.tgz
 ```
 
-Restart DSH after editing the plugin source.
+Restart DSH after installing or uninstalling.
 
 ## Chat API key
 

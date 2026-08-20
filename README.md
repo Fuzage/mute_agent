@@ -1,5 +1,7 @@
 # MUTE
 
+[English](README.en.md) | 中文
+
 Trickcal Revive 角色「缪特（Mute）」的桌面宠物，基于游戏原版 Spine 模型制作。
 
 ## 运行
@@ -20,21 +22,35 @@ npm start        # 构建 + 启动桌宠
 | 按住头拖动 / 快速点击头 | 摸头 / 锤头 |
 | 按住身体快速滑动 | 挠痒 |
 | 拖动空白处 | 移动桌宠窗口 |
-| 右键 | 菜单（表情 / 音量 / 显示隐藏 / 退出） |
+| 右键 | 菜单（表情 / 人格 / 音量 / 显示隐藏 / 退出） |
 | 双击非互动区 | AI 对话 |
 | 中键 | 切换表情 |
 
+## 人格
+
+右键菜单或托盘可切换人格。内置两人格，均可修改描述，也可新建、删除：
+
+- **缪特**：冷静、毒舌、有点傲娇
+- **纳塔**：认真、温和、乐于助人
+
 ## DSH 进度显示
 
-安装 `dsh-mute-bridge` 插件后，桌宠会显示 DeepSeek Harness 的实时进度并切换表情：
+安装 `dsh-mute-bridge` 插件后，桌宠会显示 DeepSeek Harness 的实时进度并切换表情。便携版根目录自带脚本（需本机已装 DSH）：
+
+```bash
+# 安装：双击 install-mute-bridge.bat（或右键 install-mute-bridge.ps1 → PowerShell 运行）
+# 卸载：双击 uninstall-mute-bridge.bat
+```
+
+手动安装：
 
 ```bash
 cd dsh-mute-bridge
-npm pack
+pnpm pack
 dsh plugin --profile web install dsh-mute-bridge-0.1.0.tgz
 ```
 
-修改插件源码后需重启 DSH 生效。
+安装/卸载后需重启 DSH 生效。
 
 ## 对话 API Key
 
