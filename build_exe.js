@@ -39,18 +39,35 @@ try {
   const scriptSrc = path.join(bridge, 'install-mute-bridge.ps1');
   if (fs.existsSync(scriptSrc)) cp(scriptSrc, path.join(OUT, 'install-mute-bridge.ps1'));
 } catch { /* 脚本缺失不影响打包 */ }
+// 卸载脚本同理（与安装脚本对称）
 try {
-  // 一键 bat：双击即用 PowerShell 执行安装脚本（编码 ascii 避免中文乱码）
+  const unSrc = path.join(bridge, 'uninstall-mute-bridge.ps1');
+  if (fs.existsSync(unSrc)) cp(unSrc, path.join(OUT, 'uninstall-mute-bridge.ps1'));
+} catch { /* 脚本缺失不影响打包 */ }
+try {
+  // 一键 bat：双击即用 PowerShell 执行安装脚本（纯英文，避免编码问题）
   const batContent = '@echo off\r\n'
     + 'echo ============================================\r\n'
     + 'echo  MUTE DSH plugin installer\r\n'
-    + 'echo  安装 MUTE 的 DSH 进度播报插件\r\n'
-    + 'echo  需要本机已安装 DeepSeek Harness (DSH)\r\n'
+    + 'echo  Installs the DSH progress-report plugin for MUTE.\r\n'
+    + 'echo  Requires DeepSeek Harness (DSH) already installed.\r\n'
     + 'echo ============================================\r\n'
     + 'powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0install-mute-bridge.ps1"\r\n'
     + 'echo.\r\n'
     + 'pause\r\n';
   fs.writeFileSync(path.join(OUT, 'install-mute-bridge.bat'), batContent, 'ascii');
+} catch { /* 写入失败不影响打包 */ }
+try {
+  // 一键卸载 bat
+  const unbat = '@echo off\r\n'
+    + 'echo ============================================\r\n'
+    + 'echo  MUTE DSH plugin uninstaller\r\n'
+    + 'echo  Removes the DSH progress-report plugin from MUTE.\r\n'
+    + 'echo ============================================\r\n'
+    + 'powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0uninstall-mute-bridge.ps1"\r\n'
+    + 'echo.\r\n'
+    + 'pause\r\n';
+  fs.writeFileSync(path.join(OUT, 'uninstall-mute-bridge.bat'), unbat, 'ascii');
 } catch { /* 写入失败不影响打包 */ }
 
 console.log('4/5 重命名 electron.exe → MUTE.exe…');
